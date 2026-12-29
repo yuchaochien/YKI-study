@@ -4,8 +4,8 @@ const $=id=>document.getElementById(id),nav=$('nav'),articles=$('articles'),cont
 function clean(t){return String(t||'').replace(/\*\*/g,'').replace(/^#{1,6}\s*/gm,'').trim()}
 const recording=$('allRecording'), recordingPanel=$('recordingPanel'), listenAll=$('listenAll'), recordingNote=$('recordingNote');
 let recordingMode=null, recordingIndex=null, clipEnd=null, pendingSeek=null;
-const recordingURL='audio/listen-all.mp3';
-fetch('audio/listen-all.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{if(data.voice&&data.cues)recordingIndex=data}).catch(()=>{});
+const recordingURL='audio/listen-all.mp3?v=e1eb7b2f';
+fetch('audio/listen-all.json?v=e1eb7b2f',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{if(data.voice&&data.cues)recordingIndex=data}).catch(()=>{});
 function stopSpeech(){token++;if('speechSynthesis'in window)speechSynthesis.cancel();active=null;$('status').textContent=''}
 function stop(){stopSpeech();recording.pause();recordingMode=null;clipEnd=null;pendingSeek=null;try{recording.currentTime=0}catch(e){}recordingPanel.hidden=true;listenAll.textContent='▶ Listen all · Kuuntele kaikki';recordingNote.textContent=''}
 function stopForNavigation(){if(recordingMode==='all')stopSpeech();else stop()}
