@@ -1,0 +1,44 @@
+name: Index bilingual recording
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/index-memory-audio.yml']
+permissions:
+  contents: write
+  actions: read
+  pages: write
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52484629032
+          github-token: ${{ github.token }}
+          pattern: finnish-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/approved-fi
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52536173687
+          github-token: ${{ github.token }}
+          pattern: memory-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/memory-parts
+      - name: Recover and verify word boundaries from exact audio
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python scripts/index_memory_audio.py --old "$RUNNER_TEMP/approved-fi" --memory "$RUNNER_TEMP/memory-parts" --out audio/memory-timeline.json
+      - name: Publish verified audio timeline only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio/memory-timeline.json
+          git commit -m "Index exact bilingual vocabulary and article timestamps"
+          git pull --rebase origin main
+          git push origin HEAD:main
