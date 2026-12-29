@@ -1,0 +1,101 @@
+name: Record bilingual memory course
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/bilingual-memory.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: record-bilingual-memory
+  cancel-in-progress: false
+jobs:
+  render:
+    name: Record bilingual part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      OMP_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve approved Finnish lossless recording
+        uses: actions/download-artifact@v4
+        with:
+          name: finnish-part-${{ matrix.part }}
+          run-id: 52484629032
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/approved-fi
+      - name: Install the same multilingual voice engine
+        run: |
+          python -m pip install supertonic==1.3.1
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Render matched Finnish and English repetition
+        run: python scripts/build_bilingual_audio.py --part ${{ matrix.part }} --old "$RUNNER_TEMP/approved-fi" --out "$RUNNER_TEMP/memory-parts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memory-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/memory-parts/
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+  publish:
+    name: Assemble and publish bilingual recording
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: memory-part-*
+          path: ${{ runner.temp }}/memory-parts
+          merge-multiple: true
+      - name: Encode and verify full and fallback MP3s
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python scripts/build_bilingual_audio.py --input "$RUNNER_TEMP/memory-parts" --out audio --release "$RUNNER_TEMP/release"
+      - name: Publish the single large MP3 as a release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python -c 'import json; print(json.load(open("audio/bilingual-memory.json"))["version"])')
+          if gh release create "$VERSION" "$RUNNER_TEMP/release/suomi-bilingual-memory.mp3" --target "$GITHUB_SHA" --title "Suomi bilingual memory audio" --notes "Finnish and English memory practice, with repeated terms and all original Finnish articles."; then
+            echo "Single continuous MP3 published"
+          else
+            echo "Release unavailable; use the sequential same-origin MP3 files"
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("audio/bilingual-memory.json")
+          d=json.loads(p.read_text());d["fullUrl"]=""
+          p.write_text(json.dumps(d,ensure_ascii=False,separators=(",",":")))
+          PY
+          fi
+      - name: Install player and publish same-origin fallback
+        run: |
+          python scripts/install_bilingual_player.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio/memory-*.mp3 audio/bilingual-memory.json suomi_yki.html
+          git commit -m "Publish bilingual Finnish and English memory practice"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Request Pages rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
