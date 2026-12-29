@@ -1,0 +1,81 @@
+name: Publish memory audio backup
+on:
+  push:
+    paths: ['.github/workflows/bilingual-memory-fallback.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  encode:
+    name: Encode MP3 track ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52536173687
+          github-token: ${{ github.token }}
+          pattern: memory-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/memory-parts
+      - name: Encode one lossless group
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python scripts/publish_memory_fallback.py --source "$RUNNER_TEMP/memory-parts" --out "$RUNNER_TEMP/encoded" --group ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memory-encoded-${{ matrix.group }}
+          path: ${{ runner.temp }}/encoded
+          compression-level: 0
+  publish:
+    needs: encode
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52536173687
+          github-token: ${{ github.token }}
+          pattern: memory-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/memory-parts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: memory-encoded-*
+          merge-multiple: true
+          path: audio
+      - name: Publish only if primary is not already live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git pull --ff-only origin main
+          if grep -q 'id="memoryAll"' suomi_yki.html; then
+            echo "Main recording already installed"; exit 0
+          fi
+          python scripts/publish_memory_fallback.py --source "$RUNNER_TEMP/memory-parts" --out audio --manifest
+          python scripts/install_bilingual_player.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio/memory-*.mp3 audio/bilingual-memory.json suomi_yki.html
+          git commit -m "Publish verified continuous bilingual track backup"
+          git push origin HEAD:main
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
