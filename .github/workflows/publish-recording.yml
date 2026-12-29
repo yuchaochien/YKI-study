@@ -1,0 +1,18 @@
+name: Publish recorded course
+on:
+  workflow_run:
+    workflows: ["Record Finnish course"]
+    types: [completed]
+    branches: [main]
+permissions:
+  pages: write
+  contents: read
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Pages rebuild with new recording
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
